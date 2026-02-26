@@ -1,64 +1,271 @@
-import Image from "next/image";
+"use client";
+
+import { useCallback, useState } from "react";
+import { parseCsv, parseTeamName, generatePlan } from "@/lib/planner/planner";
+import type { MatchInput, PlanResult, ScheduledMatch } from "@/lib/planner/types";
+
+/** Club notation: full-field on Veld 2/3 display as "2" or "3"; partial and Veld 1 unchanged. */
+function formatLaneCode(laneCode: string): string {
+  if (laneCode === "2ABCD") return "2";
+  if (laneCode === "3ABCD") return "3";
+  return laneCode;
+}
+
+/** Format date string for display (Dutch locale). */
+function formatDate(dateStr: string): string {
+  const d = new Date(dateStr + "T00:00:00");
+  if (Number.isNaN(d.getTime())) return dateStr;
+  return d.toLocaleDateString("nl-NL", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
 
 export default function Home() {
+  const [csvRows, setCsvRows] = useState<{ date: string; team: string }[]>([]);
+  const [csvErrors, setCsvErrors] = useState<string[]>([]);
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [result, setResult] = useState<PlanResult | null>(null);
+  const [viewGrouped, setViewGrouped] = useState(false);
+
+  const onFileChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const text = String(reader.result ?? "");
+        const { rows, errors } = parseCsv(text);
+        setCsvRows(rows);
+        setCsvErrors(errors);
+        const dates = [...new Set(rows.map((r) => r.date))].sort();
+        setSelectedDate(dates.length === 1 ? dates[0]! : dates[0] ?? null);
+        setResult(null);
+      };
+      reader.readAsText(file, "UTF-8");
+    },
+    []
+  );
+
+  const dates = [...new Set(csvRows.map((r) => r.date))].sort();
+
+  const handleGenerate = useCallback(() => {
+    const matches: MatchInput[] = csvRows.map((row) => ({
+      date: row.date,
+      team: row.team,
+      teamInfo: parseTeamName(row.team),
+    }));
+    const plan = generatePlan(matches, selectedDate);
+    setResult(plan);
+  }, [csvRows, selectedDate]);
+
+  const scheduled: ScheduledMatch[] = result?.scheduled ?? [];
+  const byField = (field: "1" | "2" | "3") =>
+    scheduled.filter((s: ScheduledMatch) =>
+      field === "1" ? s.laneCode === "1" : s.laneCode.startsWith(String(field))
+    );
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex min-h-screen w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+    <div className="min-h-screen bg-zinc-50 font-sans text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
+      <main className="mx-auto max-w-4xl px-4 py-8">
+        <h1 className="mb-6 text-2xl font-semibold tracking-tight">
+          Match planner (MVP1)
+        </h1>
+
+        <section className="mb-8 rounded-lg border border-zinc-200 bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+          <h2 className="mb-3 text-lg font-medium">CSV upload</h2>
+          <p className="mb-2 text-sm text-zinc-600 dark:text-zinc-400">
+            Headers: <code className="rounded bg-zinc-100 px-1 dark:bg-zinc-800">date</code>,{" "}
+            <code className="rounded bg-zinc-100 px-1 dark:bg-zinc-800">team</code>. One home match per row.
           </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
+          <input
+            type="file"
+            accept=".csv,text/csv"
+            onChange={onFileChange}
+            className="block w-full text-sm file:mr-4 file:rounded-md file:border-0 file:bg-zinc-100 file:px-3 file:py-2 file:text-sm file:font-medium file:text-zinc-700 hover:file:bg-zinc-200 dark:file:bg-zinc-800 dark:file:text-zinc-200 dark:hover:file:bg-zinc-700"
+          />
+          {csvRows.length > 0 && (
+            <>
+              <p className="mt-3 text-sm text-zinc-600 dark:text-zinc-400">
+                Parsed <strong>{csvRows.length}</strong> row{csvRows.length !== 1 ? "s" : ""}.
+                {csvErrors.length > 0 && (
+                  <span className="text-amber-600 dark:text-amber-400">
+                    {" "}{csvErrors.length} parse error{csvErrors.length !== 1 ? "s" : ""}.
+                  </span>
+                )}
+              </p>
+              <details className="mt-2">
+                <summary className="cursor-pointer text-sm text-zinc-500 dark:text-zinc-400">
+                  Preview first 10 rows
+                </summary>
+                <pre className="mt-1 overflow-auto rounded bg-zinc-100 p-2 text-xs dark:bg-zinc-800">
+                  {csvRows
+                    .slice(0, 10)
+                    .map((r) => `${r.date}, ${r.team}`)
+                    .join("\n")}
+                </pre>
+              </details>
+            </>
+          )}
+          {csvErrors.length > 0 && (
+            <ul className="mt-2 list-inside list-disc text-sm text-amber-600 dark:text-amber-400">
+              {csvErrors.map((err, i) => (
+                <li key={i}>{err}</li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        {dates.length > 0 && (
+          <section className="mb-6 rounded-lg border border-zinc-200 bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+            <h2 className="mb-3 text-lg font-medium">Date &amp; generate</h2>
+            {dates.length > 1 ? (
+              <div className="mb-3">
+                <label htmlFor="date-select" className="mr-2 text-sm">
+                  Date:
+                </label>
+                <select
+                  id="date-select"
+                  value={selectedDate ?? ""}
+                  onChange={(e) => setSelectedDate(e.target.value || null)}
+                  className="rounded border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-600 dark:bg-zinc-800"
+                >
+                  {dates.map((d) => (
+                    <option key={d} value={d}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <p className="mb-3 text-sm text-zinc-600 dark:text-zinc-400">
+                Date: <strong>{selectedDate ?? dates[0]}</strong>
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={handleGenerate}
+              className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
+            >
+              Generate planning
+            </button>
+          </section>
+        )}
+
+        {result && (
+          <>
+            {(result.warnings.length > 0 || result.errors.length > 0) && (
+              <section className="mb-6 rounded-lg border border-amber-200 bg-amber-50 p-4 dark:border-amber-800 dark:bg-amber-950/30">
+                <h2 className="mb-2 text-lg font-medium text-amber-800 dark:text-amber-200">
+                  Warnings &amp; errors
+                </h2>
+                {result.errors.length > 0 && (
+                  <ul className="mb-2 list-inside list-disc text-sm text-red-700 dark:text-red-300">
+                    {result.errors.map((err, i) => (
+                      <li key={i}>
+                        <strong>{err.team}</strong>: {err.message}
+                        {err.constraint && (
+                          <span className="text-zinc-600 dark:text-zinc-400">
+                            {" "}({err.constraint})
+                          </span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {result.warnings.length > 0 && (
+                  <ul className="list-inside list-disc text-sm text-amber-800 dark:text-amber-200">
+                    {result.warnings.map((w, i) => (
+                      <li key={i}>
+                        {w.teamId && `[${w.teamId}] `}
+                        {w.message}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            )}
+
+            <section className="rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+              <div className="flex items-center justify-between border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
+                <h2 className="text-lg font-medium">Schedule</h2>
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={viewGrouped}
+                    onChange={(e) => setViewGrouped(e.target.checked)}
+                  />
+                  Group by field (lane codes still shown)
+                </label>
+              </div>
+              <div className="overflow-x-auto">
+                {viewGrouped ? (
+                  <div className="p-4">
+                    {(["1", "2", "3"] as const).map((field) => {
+                      const rows = byField(field);
+                      if (rows.length === 0) return null;
+                      return (
+                        <div key={field} className="mb-6 last:mb-0">
+                          <h3 className="mb-2 font-medium text-zinc-700 dark:text-zinc-300">
+                            Veld {field}
+                          </h3>
+                          <table className="w-full border-collapse text-sm">
+                            <thead>
+                              <tr className="border-b border-zinc-200 dark:border-zinc-700">
+                                <th className="py-2 text-left font-medium">Datum</th>
+                                <th className="py-2 text-left font-medium">Start</th>
+                                <th className="py-2 text-left font-medium">Team</th>
+                                <th className="py-2 text-left font-medium">Lane</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {rows.map((s: ScheduledMatch, i: number) => (
+                                <tr
+                                  key={i}
+                                  className="border-b border-zinc-100 dark:border-zinc-800"
+                                >
+                                  <td className="py-2">{formatDate(s.date)}</td>
+                                  <td className="py-2">{s.startTime}</td>
+                                  <td className="py-2">{s.team}</td>
+                                  <td className="py-2 font-mono">{formatLaneCode(s.laneCode)}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <table className="w-full border-collapse text-sm">
+                    <thead>
+                      <tr className="border-b border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800/50">
+                        <th className="py-2 pl-4 text-left font-medium">Datum</th>
+                        <th className="py-2 text-left font-medium">Start time</th>
+                        <th className="py-2 text-left font-medium">Team</th>
+                        <th className="py-2 pr-4 text-left font-medium">Veld/Lane</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {scheduled.map((s, i) => (
+                        <tr
+                          key={i}
+                          className="border-b border-zinc-100 dark:border-zinc-800"
+                        >
+                          <td className="py-2 pl-4">{formatDate(s.date)}</td>
+                          <td className="py-2">{s.startTime}</td>
+                          <td className="py-2">{s.team}</td>
+                          <td className="py-2 pr-4 font-mono">{formatLaneCode(s.laneCode)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </section>
+          </>
+        )}
       </main>
     </div>
   );
