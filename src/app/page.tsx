@@ -2,7 +2,12 @@
 
 import { useCallback, useState } from "react";
 import { parseCsv, parseTeamName, generatePlan } from "@/lib/planner/planner";
-import type { MatchInput, PlanResult, ScheduledMatch } from "@/lib/planner/types";
+import type { MatchInput, PlanResult } from "@/lib/planner/types";
+import { assignReferees } from "@/lib/referees/referee-planner";
+import type {
+  RefereeAssignmentResult,
+  ScheduledMatchWithReferee,
+} from "@/lib/referees/types";
 
 /** Club notation: full-field on Veld 2/3 display as "2" or "3"; partial and Veld 1 unchanged. */
 function formatLaneCode(laneCode: string): string {
@@ -27,6 +32,9 @@ export default function Home() {
   const [csvErrors, setCsvErrors] = useState<string[]>([]);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [result, setResult] = useState<PlanResult | null>(null);
+  const [refereeResult, setRefereeResult] = useState<RefereeAssignmentResult | null>(
+    null
+  );
   const [viewGrouped, setViewGrouped] = useState(false);
 
   const onFileChange = useCallback(
@@ -42,6 +50,7 @@ export default function Home() {
         const dates = [...new Set(rows.map((r) => r.date))].sort();
         setSelectedDate(dates.length === 1 ? dates[0]! : dates[0] ?? null);
         setResult(null);
+        setRefereeResult(null);
       };
       reader.readAsText(file, "UTF-8");
     },
@@ -58,11 +67,12 @@ export default function Home() {
     }));
     const plan = generatePlan(matches, selectedDate);
     setResult(plan);
+    setRefereeResult(assignReferees(plan.scheduled));
   }, [csvRows, selectedDate]);
 
-  const scheduled: ScheduledMatch[] = result?.scheduled ?? [];
+  const scheduled: ScheduledMatchWithReferee[] = refereeResult?.scheduled ?? [];
   const byField = (field: "1" | "2" | "3") =>
-    scheduled.filter((s: ScheduledMatch) =>
+    scheduled.filter((s) =>
       field === "1" ? s.laneCode === "1" : s.laneCode.startsWith(String(field))
     );
 
@@ -155,7 +165,9 @@ export default function Home() {
 
         {result && (
           <>
-            {(result.warnings.length > 0 || result.errors.length > 0) && (
+            {(result.warnings.length > 0 ||
+              result.errors.length > 0 ||
+              (refereeResult?.warnings.length ?? 0) > 0) && (
               <section className="mb-6 rounded-lg border border-amber-200 bg-amber-50 p-4 dark:border-amber-800 dark:bg-amber-950/30">
                 <h2 className="mb-2 text-lg font-medium text-amber-800 dark:text-amber-200">
                   Warnings &amp; errors
@@ -175,10 +187,20 @@ export default function Home() {
                   </ul>
                 )}
                 {result.warnings.length > 0 && (
-                  <ul className="list-inside list-disc text-sm text-amber-800 dark:text-amber-200">
+                  <ul className="mb-2 list-inside list-disc text-sm text-amber-800 dark:text-amber-200">
                     {result.warnings.map((w, i) => (
-                      <li key={i}>
+                      <li key={`plan-w-${i}`}>
                         {w.teamId && `[${w.teamId}] `}
+                        {w.message}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {refereeResult && refereeResult.warnings.length > 0 && (
+                  <ul className="list-inside list-disc text-sm text-amber-800 dark:text-amber-200">
+                    {refereeResult.warnings.map((w, i) => (
+                      <li key={`ref-w-${i}`}>
+                        {w.matchTeamId && `[${w.matchTeamId}] `}
                         {w.message}
                       </li>
                     ))}
@@ -217,10 +239,11 @@ export default function Home() {
                                 <th className="py-2 text-left font-medium">Start</th>
                                 <th className="py-2 text-left font-medium">Team</th>
                                 <th className="py-2 text-left font-medium">Lane</th>
+                                <th className="py-2 text-left font-medium">Scheids</th>
                               </tr>
                             </thead>
                             <tbody>
-                              {rows.map((s: ScheduledMatch, i: number) => (
+                              {rows.map((s, i) => (
                                 <tr
                                   key={i}
                                   className="border-b border-zinc-100 dark:border-zinc-800"
@@ -229,6 +252,7 @@ export default function Home() {
                                   <td className="py-2">{s.startTime}</td>
                                   <td className="py-2">{s.team}</td>
                                   <td className="py-2 font-mono">{formatLaneCode(s.laneCode)}</td>
+                                  <td className="py-2">{s.referee}</td>
                                 </tr>
                               ))}
                             </tbody>
@@ -244,7 +268,8 @@ export default function Home() {
                         <th className="py-2 pl-4 text-left font-medium">Datum</th>
                         <th className="py-2 text-left font-medium">Start time</th>
                         <th className="py-2 text-left font-medium">Team</th>
-                        <th className="py-2 pr-4 text-left font-medium">Veld/Lane</th>
+                        <th className="py-2 text-left font-medium">Veld/Lane</th>
+                        <th className="py-2 pr-4 text-left font-medium">Scheids</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -256,7 +281,8 @@ export default function Home() {
                           <td className="py-2 pl-4">{formatDate(s.date)}</td>
                           <td className="py-2">{s.startTime}</td>
                           <td className="py-2">{s.team}</td>
-                          <td className="py-2 pr-4 font-mono">{formatLaneCode(s.laneCode)}</td>
+                          <td className="py-2 font-mono">{formatLaneCode(s.laneCode)}</td>
+                          <td className="py-2 pr-4">{s.referee}</td>
                         </tr>
                       ))}
                     </tbody>
