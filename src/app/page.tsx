@@ -327,7 +327,7 @@ export default function Home() {
                     <h2 className="text-lg font-medium">Referee load summary</h2>
                     <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
                       Team referee assignments across all dates in this import
-                      (Sen internal refs included).
+                      (Sen matches excluded).
                     </p>
                   </div>
                   <div className="overflow-x-auto p-4">

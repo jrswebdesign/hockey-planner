@@ -17,9 +17,8 @@ const TVF_TEAM_IDS = new Set(["MO16-1", "MO18-1", "JO18-1"]);
 const SENIOR_REF_TARGET = 3;
 const AFTER_1300 = 13 * 60;
 const IDEAL_BEFORE_OWN = 45;
-const MIN_BEFORE_OWN = 20;
 const IDEAL_AFTER_OWN = 30;
-const MIN_AFTER_OWN = 20;
+const MIN_RELAXED_BUFFER = 10;
 const MAX_PREFERRED = 2;
 const MAX_ALLOWED = 3;
 
@@ -96,7 +95,7 @@ function checkRefereeTiming(
   if (targetEnd <= refTeam.startMin) {
     const gap = refTeam.startMin - targetEnd;
     if (gap >= IDEAL_BEFORE_OWN) return { tier: "ideal" };
-    if (gap >= MIN_BEFORE_OWN) {
+    if (gap >= MIN_RELAXED_BUFFER) {
       return {
         tier: "relaxed",
         gapMinutes: gap,
@@ -109,7 +108,7 @@ function checkRefereeTiming(
   if (targetStart >= refTeam.endMin) {
     const gap = targetStart - refTeam.endMin;
     if (gap >= IDEAL_AFTER_OWN) return { tier: "ideal" };
-    if (gap >= MIN_AFTER_OWN) {
+    if (gap >= MIN_RELAXED_BUFFER) {
       return {
         tier: "relaxed",
         gapMinutes: gap,
@@ -416,6 +415,7 @@ function matchesDateLabel(matches: ScheduledMatch[]): string {
   return matches[0]?.date ?? "date";
 }
 
+/** Label up to 3 eligible matches as Sen (final; no youth team pairing). */
 function assignSeniorRefereeSlots(
   result: ScheduledMatchWithReferee[],
   teamsOnDate: TeamOnDate[],
@@ -441,47 +441,11 @@ function assignSeniorRefereeSlots(
     target.referee = "Sen";
   }
 
-  let internalRefsAssigned = 0;
-  for (const target of senTargets) {
-    const pool = teamsOnDate.filter(
-      (t) =>
-        (t.ageCategory === "O16" || t.ageCategory === "O18") &&
-        t.teamId !== target.teamId
-    );
-    const partitioned = partitionRefereeCandidates(pool, target, counts);
-    const pick = pickFromPartitioned(partitioned, target, counts, false);
-    if (pick) {
-      const dayCount = incrementAssignment(pick.team.teamId, counts);
-      internalRefsAssigned++;
-      if (pick.relaxed && pick.timing?.tier === "relaxed") {
-        warnings.push({
-          type: "relaxed_timing",
-          message: relaxedTimingWarning(pick.team.teamId, pick.timing),
-          matchTeamId: target.teamId,
-          refereeTeamId: pick.team.teamId,
-        });
-      }
-      if (dayCount === 3) {
-        warnings.push({
-          type: "three_assignments",
-          message: `${pick.team.teamId} assigned as referee 3 times on ${target.date} (Sen slot for ${target.teamId}).`,
-          refereeTeamId: pick.team.teamId,
-        });
-      }
-    }
-  }
-
   const date = matchesDateLabel(result);
   if (eligible.length > 0 && senTargets.length < SENIOR_REF_TARGET) {
     warnings.push({
       type: "senior_shortfall",
       message: `Only ${senTargets.length} of ${SENIOR_REF_TARGET} senior (Sen) slots on ${date} (${eligible.length} eligible match${eligible.length === 1 ? "" : "es"}).`,
-    });
-  }
-  if (senTargets.length > 0 && internalRefsAssigned < senTargets.length) {
-    warnings.push({
-      type: "senior_shortfall",
-      message: `${senTargets.length - internalRefsAssigned} Sen match(es) on ${date} could not be paired with an internal O16/O18 referee team (display remains Sen).`,
     });
   }
 }
