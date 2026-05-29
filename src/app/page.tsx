@@ -65,12 +65,37 @@ export default function Home() {
       team: row.team,
       teamInfo: parseTeamName(row.team),
     }));
-    const plan = generatePlan(matches, selectedDate);
-    setResult(plan);
-    setRefereeResult(assignReferees(plan.scheduled));
-  }, [csvRows, selectedDate]);
+    const planDates = [...new Set(csvRows.map((r) => r.date))].sort();
+    const scheduledAll: PlanResult["scheduled"] = [];
+    const warnings: PlanResult["warnings"] = [];
+    const errors: PlanResult["errors"] = [];
+    let success = true;
 
-  const scheduled: ScheduledMatchWithReferee[] = refereeResult?.scheduled ?? [];
+    for (const date of planDates) {
+      const plan = generatePlan(matches, date);
+      scheduledAll.push(...plan.scheduled);
+      warnings.push(...plan.warnings);
+      errors.push(...plan.errors);
+      if (!plan.success) success = false;
+    }
+
+    scheduledAll.sort(
+      (a, b) =>
+        a.date.localeCompare(b.date) ||
+        a.startTime.localeCompare(b.startTime) ||
+        a.laneCode.localeCompare(b.laneCode)
+    );
+
+    setResult({ success, scheduled: scheduledAll, warnings, errors });
+    setRefereeResult(assignReferees(scheduledAll));
+  }, [csvRows]);
+
+  const allScheduled: ScheduledMatchWithReferee[] =
+    refereeResult?.scheduled ?? [];
+  const scheduled =
+    dates.length > 1 && selectedDate
+      ? allScheduled.filter((s) => s.date === selectedDate)
+      : allScheduled;
   const byField = (field: "1" | "2" | "3") =>
     scheduled.filter((s) =>
       field === "1" ? s.laneCode === "1" : s.laneCode.startsWith(String(field))
@@ -132,8 +157,12 @@ export default function Home() {
             <h2 className="mb-3 text-lg font-medium">Date &amp; generate</h2>
             {dates.length > 1 ? (
               <div className="mb-3">
+                <p className="mb-2 text-sm text-zinc-600 dark:text-zinc-400">
+                  Planning and referee assignment run for all{" "}
+                  <strong>{dates.length}</strong> dates in the CSV.
+                </p>
                 <label htmlFor="date-select" className="mr-2 text-sm">
-                  Date:
+                  Schedule view:
                 </label>
                 <select
                   id="date-select"
@@ -143,7 +172,7 @@ export default function Home() {
                 >
                   {dates.map((d) => (
                     <option key={d} value={d}>
-                      {d}
+                      {formatDate(d)} ({d})
                     </option>
                   ))}
                 </select>
@@ -290,6 +319,57 @@ export default function Home() {
                 )}
               </div>
             </section>
+
+            {refereeResult &&
+              refereeResult.loadSummary.some((r) => r.total > 0) && (
+                <section className="mt-6 rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+                  <div className="border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
+                    <h2 className="text-lg font-medium">Referee load summary</h2>
+                    <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+                      Team referee assignments across all dates in this import
+                      (Sen internal refs included).
+                    </p>
+                  </div>
+                  <div className="overflow-x-auto p-4">
+                    <table className="w-full border-collapse text-sm">
+                      <thead>
+                        <tr className="border-b border-zinc-200 dark:border-zinc-700">
+                          <th className="py-2 text-left font-medium">Team</th>
+                          <th className="py-2 text-left font-medium">Total</th>
+                          <th className="py-2 text-left font-medium">
+                            Per date
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {refereeResult.loadSummary.map((row) => (
+                          <tr
+                            key={row.teamId}
+                            className="border-b border-zinc-100 dark:border-zinc-800"
+                          >
+                            <td className="py-2">
+                              {row.team}{" "}
+                              <span className="font-mono text-xs text-zinc-500">
+                                ({row.teamId})
+                              </span>
+                            </td>
+                            <td className="py-2 font-medium">{row.total}</td>
+                            <td className="py-2 text-zinc-700 dark:text-zinc-300">
+                              {Object.entries(row.byDate)
+                                .sort(([a], [b]) => a.localeCompare(b))
+                                .map(
+                                  ([d, n]) =>
+                                    `${formatDate(d)}: ${n}`
+                                )
+                                .join(" · ") || "—"}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              )}
           </>
         )}
       </main>

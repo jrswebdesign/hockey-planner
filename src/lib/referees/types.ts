@@ -18,15 +18,25 @@ export interface RefereeWarning {
     | "three_assignments"
     | "no_referee"
     | "senior_shortfall"
+    | "relaxed_timing"
     | "info";
   message: string;
   matchTeamId?: string;
   refereeTeamId?: string;
 }
 
+/** Referee load for one team across imported dates. */
+export interface RefereeLoadRow {
+  teamId: string;
+  team: string;
+  total: number;
+  byDate: Record<string, number>;
+}
+
 export interface RefereeAssignmentResult {
   scheduled: ScheduledMatchWithReferee[];
   warnings: RefereeWarning[];
+  loadSummary: RefereeLoadRow[];
 }
 
 /** Playing team on a date (for referee eligibility). */
